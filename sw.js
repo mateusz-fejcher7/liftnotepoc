@@ -1,5 +1,5 @@
 // Bump the version whenever you change any cached file.
-const CACHE = 'liftnote-poc-v2';
+const CACHE = 'liftnote-poc-v4';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e =>

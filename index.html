@@ -16,6 +16,10 @@
   input, button { font: inherit; padding: 12px; border-radius: 10px; border: 1px solid #8888; }
   input { width: 6em; }
   li { margin: 4px 0; }
+  dialog { border: 1px solid #8888; border-radius: 14px; padding: 20px; max-width: 300px; }
+  dialog::backdrop { background: #0008; }
+  dialog h2 { margin: 0 0 12px; font-size: 1.1em; }
+  dialog button { display: block; width: 100%; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -24,6 +28,13 @@
 <input id="weight" type="text" inputmode="decimal" placeholder="e.g. 60">
 <button id="save">Save</button>
 <button id="export">Export CSV</button>
+<button id="copy">Copy CSV</button>
+<dialog id="exportDialog">
+  <h2>Export CSV</h2>
+  <button id="shareCsv">Share…</button>
+  <button id="saveCsv">Save to disk…</button>
+  <button id="cancelCsv">Cancel</button>
+</dialog>
 <ul id="log"></ul>
 <p id="message" role="status"></p>
 <p id="status">JavaScript is not running. Open the app from its web address, not from a file.</p>
@@ -61,18 +72,72 @@ $('save').onclick = () => {
   render();
 };
 
-$('export').onclick = async () => {
-  const csv = 'date,exercise,kg\n' + load().map(e => `${e.date},Bench press,${e.kg}`).join('\n') + '\n';
-  const file = new File([csv], 'liftnote.csv', { type: 'text/csv' });
-  if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; }
-    catch (err) { if (err.name === 'AbortError') return; }
-  }
+const buildCsv = () =>
+  'date,exercise,kg\n' + load().map(e => `${e.date},Bench press,${e.kg}`).join('\n') + '\n';
+const csvFile = () => new File([buildCsv()], 'liftnote.csv', { type: 'text/csv' });
+
+function download(file) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file);
   a.download = file.name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+$('export').onclick = () => $('exportDialog').showModal();
+$('cancelCsv').onclick = () => $('exportDialog').close();
+
+$('shareCsv').onclick = async () => {
+  $('exportDialog').close();
+  const file = csvFile();
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); }
+    catch (err) { if (err.name !== 'AbortError') $('message').textContent = 'Could not share: ' + err.message; }
+  } else {
+    $('message').textContent = 'Sharing is not supported here, downloading instead.';
+    download(file);
+  }
+};
+
+$('saveCsv').onclick = async () => {
+  $('exportDialog').close();
+  const file = csvFile();
+  // The picker can't write from inside an embedded frame (e.g. VS Code's browser): it would only create an empty file.
+  if (window.showSaveFilePicker && window.self === window.top) {
+    // Chrome/Edge on desktop: lets you pick the folder and name.
+    let handle;
+    try {
+      handle = await showSaveFilePicker({
+        suggestedName: file.name,
+        types: [{ description: 'CSV file', accept: { 'text/csv': ['.csv'] } }],
+      });
+    } catch (err) {
+      if (err.name === 'AbortError') return; // user cancelled the picker
+      download(file);
+      return;
+    }
+    try {
+      const w = await handle.createWritable();
+      await w.write(file);
+      await w.close();
+      $('message').textContent = 'CSV saved';
+    } catch (err) {
+      // Some browsers/folders show the picker but refuse to write: fall back to a download.
+      console.warn('Save failed, downloading instead:', err);
+      $('message').textContent = 'Could not write there, downloaded to Downloads instead.';
+      download(file);
+    }
+  } else {
+    // Safari/iPhone: browser download (goes to Downloads, or asks where on some browsers).
+    download(file);
+  }
+};
+
+$('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(buildCsv());
+    $('message').textContent = 'CSV copied to clipboard';
+  } catch (err) { $('message').textContent = 'Could not copy: ' + err.message; }
 };
 
 addEventListener('online', render);
