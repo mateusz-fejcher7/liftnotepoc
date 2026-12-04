@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LiftNote">
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>LiftNote PoC</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 18px system-ui, sans-serif; max-width: 420px; margin: 0 auto;
+         padding: calc(24px + env(safe-area-inset-top)) 20px 24px; }
+  input, button { font: inherit; padding: 12px; border-radius: 10px; border: 1px solid #8888; }
+  input { width: 6em; }
+  li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<h1>LiftNote PoC</h1>
+<p>Bench press (kg)</p>
+<input id="weight" type="text" inputmode="decimal" placeholder="e.g. 60">
+<button id="save">Save</button>
+<button id="export">Export CSV</button>
+<ul id="log"></ul>
+<p id="message" role="status"></p>
+<p id="status">JavaScript is not running. Open the app from its web address, not from a file.</p>
+<script>
+const KEY = 'liftnote-poc-log';
+const $ = id => document.getElementById(id);
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+let offlineReady = false;
+
+function render() {
+  const log = load();
+  $('log').replaceChildren(...log.slice(-5).reverse().map(e => {
+    const li = document.createElement('li');
+    li.textContent = `${new Date(e.date).toLocaleString()}: ${e.kg} kg`;
+    return li;
+  }));
+  if (log.length && !$('weight').value) $('weight').value = log.at(-1).kg;
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  $('status').textContent =
+    `Home Screen mode: ${standalone ? 'yes' : 'no'} | Offline files: ${offlineReady ? 'ready' : 'not ready'} | ` +
+    `Network: ${navigator.onLine ? 'online' : 'offline'}`;
+}
+
+$('save').onclick = () => {
+  const text = $('weight').value.trim().replace(',', '.');
+  const kg = Number(text);
+  if (!text || !Number.isFinite(kg) || kg < 0) {
+    $('message').textContent = 'Enter a weight first, e.g. 60 or 62,5';
+    return;
+  }
+  try {
+    localStorage.setItem(KEY, JSON.stringify([...load(), { date: new Date().toISOString(), kg }]));
+    $('message').textContent = `Saved ${kg} kg`;
+  } catch (err) { $('message').textContent = 'Could not save: ' + err.message; }
+  render();
+};
+
+$('export').onclick = async () => {
+  const csv = 'date,exercise,kg\n' + load().map(e => `${e.date},Bench press,${e.kg}`).join('\n') + '\n';
+  const file = new File([csv], 'liftnote.csv', { type: 'text/csv' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; }
+    catch (err) { if (err.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+addEventListener('online', render);
+addEventListener('offline', render);
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(console.error);
+  navigator.serviceWorker.ready.then(() => { offlineReady = true; render(); });
+}
+render();
+</script>
+</body>
+</html>
